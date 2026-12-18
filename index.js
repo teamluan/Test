@@ -10,7 +10,16 @@ const {
   Events,
 } = require("discord.js");
 
-const token = process.env.DISCORD_TOKEN;
+const token = process.env.DISCORD_TOKEN?.trim();
+
+process.on("unhandledRejection", reason => {
+  console.error("[UNHANDLED REJECTION]", reason);
+});
+
+process.on("uncaughtException", error => {
+  console.error("[UNCAUGHT EXCEPTION]", error);
+  process.exitCode = 1;
+});
 
 if (!token) {
   console.error("FEHLER: Die Umgebungsvariable DISCORD_TOKEN fehlt.");
