@@ -1,26 +1,31 @@
 # Discord Join Announcer
 
-Ein schlanker Discord-Bot mit genau einem Slash-Command: `/joindiscord`.
+Ein Discord-Bot mit dem Slash-Command `/joindiscord`.
 
 ## Einrichtung
 
-1. Installiere die Pakete mit `npm install`.
-2. Setze die Umgebungsvariable `DISCORD_TOKEN` mit dem Token deines Bots.
-3. Lade den Bot auf deinen Discord-Server ein. Er benötigt mindestens:
-   - Anwendungen/Befehle verwenden
+1. Installiere Node.js 18.17 oder neuer.
+2. Installiere die Pakete mit `npm install`.
+3. Lege beim Hoster die Umgebungsvariable `DISCORD_TOKEN` mit dem Bot-Token an. Teile diesen Token niemals mit anderen.
+4. Lade den Bot über den Discord Developer Portal OAuth2 URL Generator mit den Scopes `bot` und `applications.commands` ein.
+5. Gib dem Bot im Zielkanal die Berechtigungen:
+   - Kanal ansehen
    - Nachrichten senden
-4. Starte den Bot mit `npm start`.
+   - @everyone, @here und alle Rollen erwähnen
+6. Starte den Bot mit `npm start`.
 
 ## Verwendung
 
-Verwende:
+Verwende auf dem Discord-Server:
 
 `/joindiscord code:DEIN_EINLADUNGSCODE`
 
-Du kannst einen Einladungscode wie `abc123` oder einen vollständigen Discord-Einladungslink angeben. Der Bot veröffentlicht dann eine Nachricht mit `@everyone` und dem Einladungslink.
+Du kannst einen Einladungscode wie `abc123` oder einen vollständigen Link wie `https://discord.gg/abc123` eingeben.
+
+Der Bot veröffentlicht eine Nachricht mit einer `@everyone`-Erwähnung und dem Einladungslink. Der Slash-Command wird beim Start für jeden Server registriert, auf dem der Bot ist.
 
 ## Schutz
 
-- Der Befehl ist nur für Mitglieder mit „Server verwalten“ verfügbar.
+- Nur Mitglieder mit der Berechtigung „Server verwalten“ können den Befehl ausführen.
 - Pro Server gilt eine Abklingzeit von fünf Minuten.
-- Der Bot verwendet nur den angegebenen Einladungscode und versendet keine privaten Nachrichten.
+- Der Bot versendet keine privaten Nachrichten.
