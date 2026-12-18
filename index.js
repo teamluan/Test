@@ -7,12 +7,13 @@ const {
   Routes,
   SlashCommandBuilder,
   PermissionFlagsBits,
+  Events,
 } = require("discord.js");
 
 const token = process.env.DISCORD_TOKEN;
 
 if (!token) {
-  console.error("DISCORD_TOKEN fehlt. Bitte in den Umgebungsvariablen setzen.");
+  console.error("FEHLER: Die Umgebungsvariable DISCORD_TOKEN fehlt.");
   process.exit(1);
 }
 
@@ -22,12 +23,13 @@ const client = new Client({
 
 const command = new SlashCommandBuilder()
   .setName("joindiscord")
-  .setDescription("Lädt alle Mitglieder mit einer Discord-Einladung ein.")
+  .setDescription("Veröffentlicht eine Discord-Einladung für alle Servermitglieder.")
   .addStringOption(option =>
     option
       .setName("code")
-      .setDescription("Discord-Einladungscode oder Einladungslink")
+      .setDescription("Discord-Einladungscode oder vollständiger Einladungslink")
       .setRequired(true)
+      .setMaxLength(200)
   )
   .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
 
@@ -36,40 +38,53 @@ const COOLDOWN_MS = 5 * 60 * 1000;
 
 function makeInviteUrl(input) {
   const value = input.trim();
-  const match = value.match(/^(?:https?:\/\/)?(?:www\.)?(?:discord\.gg\/|discord\.com\/invite\/)?([a-zA-Z0-9-]+)\/?$/i);
+  const match = value.match(
+    /^(?:https?:\/\/)?(?:www\.)?(?:discord\.gg\/|discord\.com\/invite\/)?([a-zA-Z0-9-]+)\/?$/i
+  );
 
-  if (!match) return null;
-  return `https://discord.gg/${match[1]}`;
+  return match ? `https://discord.gg/${match[1]}` : null;
 }
 
-client.once("ready", async () => {
-  console.log(`Bot ist online: ${client.user.tag}`);
-
+async function registerGuildCommand(guild) {
   try {
-    const rest = new REST({ version: "10" }).setToken(token);
-    await rest.put(Routes.applicationCommands(client.user.id), {
-      body: [command.toJSON()],
-    });
-    console.log("Slash-Command /joindiscord wurde registriert.");
+    await guild.commands.set([command.toJSON()]);
+    console.log(`/joindiscord wurde für Server "${guild.name}" registriert.`);
   } catch (error) {
-    console.error("Slash-Command konnte nicht registriert werden:", error);
+    console.error(`Command-Registrierung für Server "${guild.name}" fehlgeschlagen:`, error);
+  }
+}
+
+client.once(Events.ClientReady, async readyClient => {
+  console.log(`Bot ist online: ${readyClient.user.tag}`);
+
+  for (const guild of readyClient.guilds.cache.values()) {
+    await registerGuildCommand(guild);
   }
 });
 
-client.on("interactionCreate", async interaction => {
-  if (!interaction.isChatInputCommand()) return;
-  if (interaction.commandName !== "joindiscord") return;
+client.on(Events.GuildCreate, registerGuildCommand);
+
+client.on(Events.InteractionCreate, async interaction => {
+  if (!interaction.isChatInputCommand() || interaction.commandName !== "joindiscord") return;
 
   if (!interaction.inGuild()) {
     return interaction.reply({
-      content: "Dieser Befehl kann nur auf einem Server verwendet werden.",
+      content: "Dieser Befehl funktioniert nur auf einem Discord-Server.",
       ephemeral: true,
     });
   }
 
   if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
     return interaction.reply({
-      content: "Dafür benötigst du die Berechtigung „Server verwalten“.",
+      content: "Du benötigst dafür die Berechtigung „Server verwalten“.",
+      ephemeral: true,
+    });
+  }
+
+  const inviteUrl = makeInviteUrl(interaction.options.getString("code", true));
+  if (!inviteUrl) {
+    return interaction.reply({
+      content: "Ungültiger Link. Gib einen Einladungscode oder einen Link wie https://discord.gg/abc123 ein.",
       ephemeral: true,
     });
   }
@@ -79,50 +94,51 @@ client.on("interactionCreate", async interaction => {
   const remaining = COOLDOWN_MS - (now - lastUsed);
 
   if (remaining > 0) {
-    const seconds = Math.ceil(remaining / 1000);
     return interaction.reply({
-      content: `Bitte warte noch ${seconds} Sekunden, bevor du den Befehl erneut verwendest.`,
+      content: `Bitte warte noch ${Math.ceil(remaining / 1000)} Sekunden.`,
       ephemeral: true,
     });
   }
 
-  const inviteUrl = makeInviteUrl(interaction.options.getString("code", true));
-
-  if (!inviteUrl) {
-    return interaction.reply({
-      content: "Ungültiger Einladungscode. Nutze einen Discord-Code oder einen Link wie https://discord.gg/abc123.",
-      ephemeral: true,
-    });
-  }
-
-  cooldowns.set(interaction.guildId, now);
+  await interaction.deferReply({ ephemeral: true });
 
   try {
-    await interaction.channel.send({
+    const channel = interaction.channel;
+    if (!channel || !channel.isTextBased() || !channel.send) {
+      return interaction.editReply("In diesem Kanal kann ich keine Nachrichten senden.");
+    }
+
+    const botMember = interaction.guild.members.me;
+    const permissions = channel.permissionsFor(botMember);
+
+    if (
+      !permissions?.has(PermissionFlagsBits.ViewChannel) ||
+      !permissions.has(PermissionFlagsBits.SendMessages) ||
+      !permissions.has(PermissionFlagsBits.MentionEveryone)
+    ) {
+      return interaction.editReply(
+        "Mir fehlen Rechte in diesem Kanal: „Kanal ansehen“, „Nachrichten senden“ und „@everyone, @here und alle Rollen erwähnen“."
+      );
+    }
+
+    await channel.send({
       content: `@everyone 📢 **Du möchtest unserem Discord beitreten?**\nHier ist die Einladung: ${inviteUrl}`,
       allowedMentions: { parse: ["everyone"] },
     });
 
-    await interaction.reply({
-      content: "Die Discord-Einladung wurde mit einer @everyone-Erwähnung veröffentlicht.",
-      ephemeral: true,
-    });
+    cooldowns.set(interaction.guildId, Date.now());
+    await interaction.editReply("Die Einladung wurde erfolgreich veröffentlicht.");
   } catch (error) {
-    cooldowns.delete(interaction.guildId);
-    console.error("Einladung konnte nicht gesendet werden:", error);
-
-    if (interaction.replied || interaction.deferred) {
-      await interaction.followUp({
-        content: "Die Nachricht konnte nicht gesendet werden. Prüfe die Bot-Berechtigungen.",
-        ephemeral: true,
-      }).catch(() => {});
-    } else {
-      await interaction.reply({
-        content: "Die Nachricht konnte nicht gesendet werden. Prüfe die Bot-Berechtigungen.",
-        ephemeral: true,
-      }).catch(() => {});
-    }
+    console.error("Fehler beim Veröffentlichen der Einladung:", error);
+    await interaction.editReply("Die Nachricht konnte nicht gesendet werden. Bitte prüfe die Bot-Rechte und die Start-Logs.");
   }
 });
 
-client.login(token);
+client.on(Events.Error, error => {
+  console.error("Discord-Client-Fehler:", error);
+});
+
+client.login(token).catch(error => {
+  console.error("Bot-Login fehlgeschlagen. Prüfe DISCORD_TOKEN:", error);
+  process.exit(1);
+});
